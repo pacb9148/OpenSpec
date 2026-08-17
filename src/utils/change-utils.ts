@@ -2,7 +2,8 @@ import path from 'path';
 import { FileSystemUtils } from './file-system.js';
 import { writeChangeMetadata, validateSchemaName } from './change-metadata.js';
 import { formatLocalDate } from './date.js';
-import { readProjectConfig } from '../core/project-config.js';
+import { readProjectConfig, resolveLifecycle } from '../core/project-config.js';
+import { discoverChanges } from '../core/change-discovery.js';
 import { isKebabId } from '../core/id.js';
 import type { ChangeMetadata } from '../core/change-metadata/index.js';
 
@@ -157,12 +158,24 @@ export async function createChange(
   // Validate the resolved schema
   validateSchemaName(schemaName, projectRoot);
 
-  // Build the change directory path
-  const changeDir = path.join(options.changesDir ?? path.join(projectRoot, 'openspec', 'changes'), name);
+  // Build the change directory path. Under `lifecycle: status` changes shard
+  // by creation date — changes/YYYY/MM/DD-<name>/ — assigned at birth and
+  // immutable, so location never encodes lifecycle state and nothing moves.
+  const changesRoot = options.changesDir ?? path.join(projectRoot, 'openspec', 'changes');
+  const created = formatLocalDate();
+  const [year, month, day] = created.split('-');
+  const changeDir =
+    resolveLifecycle(projectRoot) === 'status'
+      ? path.join(changesRoot, year, month, `${day}-${name}`)
+      : path.join(changesRoot, name);
 
-  // Check if change already exists
+  // Check if change already exists — under sharding, by id anywhere, since two
+  // shard dates carrying the same name would make the id ambiguous forever.
   if (await FileSystemUtils.directoryExists(changeDir)) {
     throw new Error(`Change '${name}' already exists at ${changeDir}`);
+  }
+  if ((await discoverChanges(changesRoot)).some((c) => c.id === name)) {
+    throw new Error(`Change '${name}' already exists in openspec/changes/`);
   }
 
   // Creating a change may scaffold or complete the root itself (an
@@ -170,13 +183,16 @@ export async function createChange(
   // half-root behind that doctor immediately calls unhealthy: ensure
   // specs/ and changes/archive/ exist, and write a config only when
   // none exists. The config records the PROJECT default schema, never
-  // a one-change --schema override.
+  // a one-change --schema override. Under `lifecycle: status` there is
+  // no archive directory to scaffold — state lives in metadata.
   const openspecDir = path.join(projectRoot, 'openspec');
 
   // Create the directory (including parent directories if needed)
   await FileSystemUtils.createDirectory(changeDir);
   await FileSystemUtils.createDirectory(path.join(openspecDir, 'specs'));
-  await FileSystemUtils.createDirectory(path.join(openspecDir, 'changes', 'archive'));
+  if (resolveLifecycle(projectRoot) !== 'status') {
+    await FileSystemUtils.createDirectory(path.join(openspecDir, 'changes', 'archive'));
+  }
   const configPath = path.join(openspecDir, 'config.yaml');
   const configYmlPath = path.join(openspecDir, 'config.yml');
   if (
@@ -186,10 +202,13 @@ export async function createChange(
     await FileSystemUtils.writeFile(configPath, `schema: ${defaultSchema}\n`);
   }
 
-  // Write metadata file with schema and creation date
+  // Write metadata file with schema and creation date. Under
+  // `lifecycle: status` a change is born `proposed` — explicit from the start,
+  // so no change in that mode ever has an ambiguous lifecycle state.
   writeChangeMetadata(changeDir, {
     schema: schemaName,
     created: formatLocalDate(),
+    ...(resolveLifecycle(projectRoot) === 'status' ? { status: 'proposed' as const } : {}),
     ...options.metadata,
   }, projectRoot);
 
