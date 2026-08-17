@@ -71,6 +71,20 @@ describe('ListCommand', () => {
       expect(logOutput.join('\n')).not.toContain('add-oauth');
     });
 
+    it('says so when a valid status matches nothing', async () => {
+      const changesDir = path.join(tempDir, 'openspec', 'changes');
+      await fs.mkdir(path.join(changesDir, 'add-oauth'), { recursive: true });
+      await fs.writeFile(
+        path.join(changesDir, 'add-oauth', '.openspec.yaml'),
+        'schema: spec-driven\nstatus: shipped\n'
+      );
+
+      const listCommand = new ListCommand();
+      await listCommand.execute(tempDir, 'changes', { status: 'proposed' });
+
+      expect(logOutput.join('\n')).toContain("No changes with status 'proposed'");
+    });
+
     it('keeps task status and lifecycle as separate JSON fields', async () => {
       const changesDir = path.join(tempDir, 'openspec', 'changes');
       await fs.mkdir(path.join(changesDir, 'add-oauth'), { recursive: true });

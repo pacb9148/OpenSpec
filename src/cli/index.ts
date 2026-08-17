@@ -503,7 +503,16 @@ program
       if (to !== 'status' && to !== 'archive') {
         throw new Error(`Unknown lifecycle mode '${to}' (expected 'status' or 'archive')`);
       }
-      await new MigrateCommand().execute('.', { to, dryRun: options?.dryRun });
+      // Resolved rather than assumed: migrating rewrites a project's layout, so
+      // it must act on the root the rest of the CLI reports on, not on whichever
+      // directory the user happened to be standing in. No `--store` yet: that
+      // flag's surface is mirrored in generated skill guidance, so adding it
+      // here belongs in its own change.
+      const root = await resolveRootForCommand({});
+      if (!root) {
+        return;
+      }
+      await new MigrateCommand().execute(root.path, { to, dryRun: options?.dryRun });
     } catch (error) {
       failWithError(error);
       process.exit(1);

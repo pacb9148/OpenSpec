@@ -4,6 +4,7 @@ import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from 'y
 import { resolveLifecycle, type LifecycleMode } from './project-config.js';
 import { discoverChanges } from './change-discovery.js';
 import { SyncCommand } from './sync.js';
+import { formatLocalDate } from '../utils/date.js';
 
 const ARCHIVE_DIR_NAME = /^(\d{4})-(\d{2})-(\d{2})-(.+)$/;
 const SHARD_PATH = /^(\d{4})[/\\](\d{2})[/\\](\d{2})-(.+)$/;
@@ -64,7 +65,7 @@ export class MigrateCommand {
     const openspecDir = path.join(targetPath, 'openspec');
     const changesDir = path.join(openspecDir, 'changes');
     const archiveDir = path.join(changesDir, 'archive');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = formatLocalDate();
 
     const moves: PlannedMove[] = [];
 
@@ -142,7 +143,7 @@ export class MigrateCommand {
     const openspecDir = path.join(targetPath, 'openspec');
     const changesDir = path.join(openspecDir, 'changes');
     const archiveDir = path.join(changesDir, 'archive');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = formatLocalDate();
 
     // The archive layout asserts every archived change's fold happened, so a
     // shipped-but-unfolded change must be folded (or unshipped) first. Reuse

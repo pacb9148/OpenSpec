@@ -24,15 +24,6 @@ async function isDefinitelyMissing(target: string): Promise<boolean> {
     .catch((error: NodeJS.ErrnoException) => error?.code === 'ENOENT');
 }
 
-/**
- * A change is a directory directly under changes/. Rejecting anything else up
- * front keeps a traversing name (`../..`) from reading a proposal outside the
- * changes directory, and keeps the missing-proposal message honest.
- */
-function isChangeDirectoryName(changesPath: string, changeDir: string): boolean {
-  return path.dirname(path.resolve(changeDir)) === path.resolve(changesPath);
-}
-
 export class ChangeCommand {
   private converter: JsonConverter;
   private rootPath?: string;
@@ -80,15 +71,16 @@ export class ChangeCommand {
       }
     }
 
-    // Resolve in either layout; the flat fallback keeps not-found errors
-    // pathed and stays behind the traversal guard.
-    const resolved = await resolveChangeDir(changesPath, changeName);
-    const changeDir = resolved ?? path.join(changesPath, changeName);
-    const proposalPath = path.join(changeDir, 'proposal.md');
-
-    if (resolved === null && !isChangeDirectoryName(changesPath, changeDir)) {
-      throw new Error(`Change "${changeName}" not found at ${proposalPath}`);
+    // Resolution decides what is addressable, in either layout. A refusal is
+    // final: falling back to a flat join would re-admit exactly the ids the
+    // resolver exists to reject — a bare year shard, `archive`, a hidden name.
+    const changeDir = await resolveChangeDir(changesPath, changeName);
+    if (changeDir === null) {
+      throw new Error(
+        `Change "${changeName}" not found at ${path.join(changesPath, changeName, 'proposal.md')}`
+      );
     }
+    const proposalPath = path.join(changeDir, 'proposal.md');
 
     try {
       await fs.access(proposalPath);
@@ -269,10 +261,11 @@ export class ChangeCommand {
       }
     }
     
-    const resolved = await resolveChangeDir(changesPath, changeName);
-    const changeDir = resolved ?? path.join(changesPath, changeName);
-    if (resolved === null && !isChangeDirectoryName(changesPath, changeDir)) {
-      throw new Error(`Change "${changeName}" not found at ${changeDir}`);
+    const changeDir = await resolveChangeDir(changesPath, changeName);
+    if (changeDir === null) {
+      throw new Error(
+        `Change "${changeName}" not found at ${path.join(changesPath, changeName)}`
+      );
     }
     try {
       await fs.access(changeDir);
